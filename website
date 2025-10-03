@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reef Swap - Coral Marketplace</title>
+    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script src="https://js.stripe.com/v3/"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@3.9.1/dist/chart.min.js"></script>
+    <style>
+        .listing-card { transition: transform 0.3s; }
+        .listing-card:hover { transform: translateY(-5px); box-shadow: 0 4px 8px rgba(0,0,0,0.1); }
+        .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); justify-content: center; align-items: center; z-index: 1000; }
+        .modal-content { background: white; padding: 1.5rem; border-radius: 8px; max-width: 500px; max-height: 80vh; overflow-y: auto; }
+        .close-modal { position: absolute; top: 10px; right: 15px; font-size: 20px; cursor: pointer; }
+        .chat-box { max-height: 200px; overflow-y: auto; border: 1px solid #e5e7eb; padding: 1rem; }
+        .hamburger { display: none; }
+        @media (max-width: 768px) {
+            .nav-links { display: none; flex-direction: column; position: absolute; top: 60px; left: 0; width: 100%; background: #1e40af; }
+            .nav-links.active { display: flex; }
+            .hamburger { display: block; }
+        }
+    </style>
+</head>
+<body class="bg-gray-50">
+    <!-- Navigation -->
+    <nav class="bg-blue-800 text-white p-4 fixed w-full top-0 z-50 shadow">
+        <div class="container mx-auto flex justify-between items-center">
+            <h1 class="text-xl font-bold"><i class="fas fa-fish"></i> Reef Swap</h1>
+            <div class="hamburger md:hidden">
+                <i class="fas fa-bars text-xl cursor-pointer"></i>
+            </div>
+            <ul class="nav-links flex space-x-4 md:flex md:items-center">
+                <li><a href="#home" class="hover:text-blue-200"><i class="fas fa-home"></i> Home</a></li>
+                <li><a href="#listings" class="hover:text-blue-200"><i class="fas fa-list"></i> Listings</a></li>
+                <li><a href="#sell" class="hover:text-blue-200"><i class="fas fa-plus-circle"></i> Sell</a></li>
+                <li><a href="#cart" class="hover:text-blue-200" id="cart-link"><i class="fas fa-shopping-cart"></i> Cart (<span id="cart-count">0</span>)</a></li>
+                <li><a href="#profile" class="hover:text-blue-200"><i class="fas fa-user"></i> Profile</a></li>
+                <li id="admin-link" class="hidden"><a href="#admin-dashboard" class="hover:text-blue-200"><i class="fas fa-tachometer-alt"></i> Admin</a></li>
+            </ul>
+        </div>
+    </nav>
+
+    <!-- Hero Section -->
+    <section id="home" class="bg-gradient-to-r from-blue-600 to-teal-500 text-white py-16 px-4 text-center">
+        <div class="container mx-auto">
+            <h1 class="text-4xl font-bold mb-4">Reef Swap Marketplace</h1>
+            <p class="text-lg mb-6">Buy and sell corals for your reef tank!</p>
+            <a href="#listings" class="bg-white text-blue-800 px-4 py-2 rounded font-semibold hover:bg-gray-100">Browse Corals</a>
+        </div>
+    </section>
+
+    <!-- Listings Section -->
+    <section id="listings" class="py-12">
+        <div class="container mx-auto px-4">
+            <h2 class="text-2xl font-bold text-center mb-6">Coral Listings</h2>
+            <div class="flex flex-col md:flex-row gap-4 mb-6">
+                <input type="text" id="search-input" placeholder="Search corals..." class="flex-1 p-2 border rounded">
+                <select id="category-filter" class="p-2 border rounded">
+                    <option value="all">All Types</option>
+                    <option value="sps">SPS</option>
+                    <option value="lps">LPS</option>
+                    <option value="soft">Soft</option>
+                </select>
+                <button id="search-btn" class="bg-blue-800 text-white px-4 py-2 rounded hover:bg-blue-900">Search</button>
+            </div>
+            <div id="listings-grid" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <!-- Populated by JS -->
+            </div>
+        </div>
+    </section>
+
+    <!-- Sell Coral Form -->
+    <section id="sell" class="py-12 bg-gray-100">
+        <div class="container mx-auto px-4">
+            <h2 class="text-2xl font-bold text-center mb-6">Sell Your Coral</h2>
+            <form id="sell-form" class="max-w-lg mx-auto bg-white p-6 rounded shadow">
+                <div class="mb-4">
+                    <label class="block text-gray-700 mb-1">Coral Name</label>
+                    <input type="text" id="item-title" placeholder="e.g., Acropora" class="w-full p-2 border rounded" required>
+                </div>
+                <div class="mb-4">
+                    <label class="block text-gray-700 mb-1">Price ($)</label>
+                    <input type="number" id="item-price" step="0.01" class="w-full p-2 border rounded" required>
+                </div>
+                <div class="mb-4">
+                    <label class="block text-gray-700 mb-1">Coral Type</label>
+                    <select id="item-category" class="w-full p-2 border rounded">
+                        <option value="sps">SPS</option>
+                        <option value="lps">LPS</option>
+                        <option value="soft">Soft</option>
+                    </select>
+                </div>
+                <div class="mb-4">
+                    <label class="block text-gray-700 mb-1">Location</label>
+                    <input type="text" id="item-location" placeholder="e.g., Miami, FL" class="w-full p-2 border rounded" required>
+                </div>
+                <div class="mb-4">
+                    <label class="block text-gray-700 mb-1">Image</label>
+                    <input type="file" id="item-image-upload" accept="image/*" class="w-full p-2 border rounded">
+                    <img id="image-preview" class="w-full h-32 object-cover mt-2 hidden" alt="Preview">
+                </div>
+                <button type="submit" class="w-full bg-green-600 text-white p-2 rounded hover:bg-green-700">List Coral</button>
+            </form>
+        </div>
+    </section>
+
+    <!-- Cart Section -->
+    <section id="cart" class="py-12">
+        <div class="container mx-auto px-4">
+            <h2 class="text-2xl font-bold text-center mb-6">Your Cart</h2>
+            <div id="cart-items" class="max-w-2xl mx-auto">
+                <!-- Populated by JS -->
+            </div>
+            <div class="mt-6 text-center">
+                <button id="checkout-btn" class="bg-blue-800 text-white px-6 py-2 rounded font-semibold hover:bg-blue-900 disabled:bg-gray-400" disabled>Checkout ($<span id="cart-total">0.00</span>)</button>
+            </div>
+        </div>
+    </section>
+
+    <!-- Profile Section -->
+    <section id="profile" class="py-12 bg-gray-100">
+        <div class="container mx-auto px-4">
+            <h2 class="text-2xl font-bold text-center mb-6">Profile</h2>
+            <div class="max-w-lg mx-auto bg-white p-6 rounded shadow">
+                <p class="text-center text-gray-600 mb-2">User: <span id="user-name">Guest</span></p>
+                <p class="text-center text-gray-600 mb-2">Wallet: $<span id="wallet-balance">0.00</span></p>
+                <p class="text-center text-gray-500 text-sm mb-4">Platform fee: <span id="commission-rate">5</span>%</p>
+                <div class="mb-4">
+                    <button id="login-btn" class="w-full bg-blue-800 text-white p-2 rounded hover:bg-blue-900">Login / Register</button>
+                </div>
+                <div id="user-transactions" class="mb-4">
+                    <h3 class="text-lg font-semibold mb-2">Transactions</h3>
+                    <div id="transaction-list" class="bg-gray-50 p-4 rounded">
+                        <!-- Populated by JS -->
+                    </div>
+                </div>
+                <div id="user-messages" class="mb-4">
+                    <h3 class="text-lg font-semibold mb-2">Messages</h3>
+                    <div id="chat-box" class="chat-box bg-gray-50 rounded">
+                        <!-- Populated by JS -->
+                    </div>
+                    <form id="message-form" class="mt-2 flex gap-2">
+                        <input type="text" id="message-input" placeholder="Message..." class="flex-1 p-2 border rounded">
+                        <button type="submit" class="bg-blue-800 text-white px-4 py-2 rounded hover:bg-blue-900">Send</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Admin Dashboard Section -->
+    <section id="admin-dashboard" class="py-12 bg-gray-100 hidden">
+        <div class="container mx-auto px-4">
+            <h2 class="text-2xl font-bold text-center mb-6">Admin Dashboard</h2>
+            <div class="max-w-2xl mx-auto bg-white p-6 rounded shadow">
+                <h3 class="text-lg font-semibold mb-2">Commissions</h3>
+                <p class="text-gray-600 mb-2">Total: $<span id="total-commissions">0.00</span></p>
+                <p class="text-gray-600 mb-2">Rate: <span id="current-commission-rate">5</span>%</p>
+                <form id="commission-rate-form" class="flex gap-2 mb-4">
+                    <input type="number" id="new-commission-rate" step="0.01" min="0" max="100" placeholder="e.g., 10" class="p-2 border rounded w-24">
+                    <button type="submit" class="bg-blue-800 text-white px-4 py-2 rounded hover:bg-blue-900">Update</button>
+                </form>
+                <h3 class="text-lg font-semibold mb-2">Commission Trends</h3>
+                <div class="mb-4">
+                    <button id="daily-chart-btn" class="bg-blue-600 text-white px-3 py-1 rounded mr-2 hover:bg-blue-700">Daily</button>
+                    <button id="monthly-chart-btn" class="bg-gray-600 text-white px-3 py-1 rounded hover:bg-gray-700">Monthly</button>
+                </div>
+                <canvas id="commission-chart" class="w-full h-48"></canvas>
+                <h3 class="text-lg font-semibold mt-4 mb-2">Commission Transactions</h3>
+                <table class="w-full border-collapse bg-gray-50 rounded">
+                    <thead>
+                        <tr class="bg-blue-800 text-white">
+                            <th class="p-2 text-left">Date</th>
+                            <th class="p-2 text-left">Coral</th>
+                            <th class="p-2 text-right">Amount ($)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="commission-transactions">
+                        <!-- Populated by JS -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <!-- Listing Detail Modal -->
+    <div id="detail-modal" class="modal">
+        <div class="modal-content">
+            <span class="close-modal">&times;</span>
+            <img id="modal-image" class="w-full h-48 object-cover rounded mb-2" alt="Coral">
+            <h3 id="modal-title" class="text-xl font-bold mb-2"></h3>
+            <p id="modal-price" class="text-lg font-semibold text-green-600 mb-2"></p>
+            <p id="modal-location" class="text-sm text-gray-500 mb-2"></p>
+            <button id="add-to-cart-btn" class="bg-blue-800 text-white px-4 py-2 rounded hover:bg-blue-900 mr-2">Add to Cart</button>
+            <button id="buy-now-btn" class="bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700">Buy Now</button>
+        </div>
+    </div>
+
+    <!-- Login/Register Modal -->
+    <div id="login-modal" class="modal">
+        <div class="modal-content">
+            <span class="close-modal">&times;</span>
+            <h3 class="text-lg font-bold mb-4">Login / Register</h3>
+            <form id="login-form">
+                <div class="mb-4">
+                    <input type="email" id="email" placeholder="Email" class="w-full p-2 border rounded" required>
+                </div>
+                <div class="mb-4">
+                    <input type="password" id="password" placeholder="Password" class="w-full p-2 border rounded" required>
+                </div>
+                <div class="mb-4">
+                    <input type="text" id="username" placeholder="Username" class="w-full p-2 border rounded">
+                </div>
+                <button type="submit" class="w-full bg-blue-800 text-white p-2 rounded hover:bg-blue-900">Submit</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Checkout Modal -->
+    <div id="checkout-modal" class="modal">
+        <div class="modal-content">
+            <span class="close-modal">&times;</span>
+            <h3 class="text-lg font-bold mb-4">Checkout</h3>
+            <form id="checkout-form">
+                <div id="card-element" class="mb-4 p-2 border rounded"></div>
+                <div id="card-errors" class="text-red-600 mb-4"></div>
+                <button type="submit" class="w-full bg-green-600 text-white p-2 rounded hover:bg-green-700">Pay $<span id="checkout-total">0.00</span></button>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Stripe
+        const stripe = Stripe('pk_test_your_stripe_publishable_key'); // Replace with your Stripe key
+        const elements = stripe.elements();
+        const cardElement = elements.create('card');
+        cardElement.mount('#card-element');
+
+        // Global Data
+        let listings = [], cart = JSON.parse(localStorage.getItem('cart')) || [], user = { email: '', loggedIn: false, wallet: 0, transactions: [] };
+        let commissionRate = 0.05, commissionChart = null;
+
+        // Initialize
+        async function init() {
+            try {
+                await Promise.all([fetchCommissionRate(), fetchUser(), fetchListings()]);
+                renderCart();
+                renderProfile();
+                renderAdminDashboard();
+            } catch (err) {
+                console.error('Init error:', err);
+            }
+        }
+
+        // Fetch Data
+        async function fetchUser() {
+            const token = localStorage.getItem('token');
+            if (!token) return;
+            try {
+                const res = await $.ajax({
+                    url: 'http://localhost:3000/api/users/me',
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+                user = { ...res, loggedIn: true };
+                $('#user-name').text(res.email);
+                $('#admin-link, #admin-dashboard').toggleClass('hidden', res.email !== 'admin@reefswap.com');
+            } catch (err) {
+                localStorage.removeItem('token');
+                user = { email: 'Guest', loggedIn: false, wallet: 0, transactions: [] };
+                $('#user-name').text('Guest');
+            }
+        }
+
+        async function fetchCommissionRate() {
+            try {
+                const res = await $.get('http://localhost:3000/api/commission-rate');
+                commissionRate = res.commissionRate;
+                $('#commission-rate, #current-commission-rate').text((commissionRate * 100).toFixed(0));
+            } catch (err) {
+                console.error('Commission rate error:', err);
+            }
+        }
+
+        async function fetchListings() {
+            try {
+                listings = await $.get('http://localhost:3000/api/listings');
+                renderListings();
+            } catch (err) {
+                console.error('Listings error:', err);
+                $('#listings-grid').html('<p class="text-center text-gray-500">Error loading listings.</p>');
+            }
+        }
+
+        // Render Functions
+        function renderListings() {
+            const grid = $('#listings-grid');
+            grid.empty();
+            listings.forEach(item => {
+                grid.append(`
+                    <div class="listing-card bg-white rounded shadow cursor-pointer" onclick="openDetail('${item._id}')">
+                        <img src="${item.image || 'https://source.unsplash.com/random/300x200?coral'}" class="w-full h-40 object-cover" alt="${item.title}">
+                        <div class="p-3">
+                            <h3 class="font-semibold">${item.title}</h3>
+                            <p class="text-green-600 font-bold">$${item.price}</p>
+                            <p class="text-sm text-gray-500">${item.category.toUpperCase()} | ${item.location}</p>
+                        </div>
+                    </div>
+                `);
+            });
+        }
+
+        function renderCart() {
+            const container = $('#cart-items');
+            container.empty();
+            let total = 0;
+            if (!cart.length) {
+                container.html('<p class="text-center text-gray-500">Cart is empty.</p>');
+                $('#checkout-btn').prop('disabled', true);
+            } else {
+                cart.forEach(item => {
+                    total += item.price;
+                    container.append(`
+                        <div class="flex justify-between items-center p-2 border-b">
+                            <div>
+                                <h4 class="font-semibold">${item.title}</h4>
+                                <p>$${item.price} | ${item.location}</p>
+                            </div>
+                            <button onclick="removeFromCart('${item._id}')" class="text-red-600 hover:text-red-800"><i class="fas fa-trash"></i></button>
+                        </div>
+                    `);
+                });
+                $('#cart-total, #checkout-total').text(total.toFixed(2));
+                $('#checkout-btn').prop('disabled', false).off('click').click(() => $('#checkout-modal').show());
+            }
+            localStorage.setItem('cart', JSON.stringify(cart));
+            $('#cart-count').text(cart.length);
+        }
+
+        function renderProfile() {
+            $('#wallet-balance').text(user.wallet.toFixed(2));
+            const transactionList = $('#transaction-list');
+            transactionList.empty();
+            if (!user.transactions?.length) {
+                transactionList.html('<p class="text-gray-500">No transactions.</p>');
+            } else {
+                user.transactions.forEach(t => {
+                    const commissionText = t.commission ? ` (${(commissionRate * 100).toFixed(0)}% fee: $${t.commission.toFixed(2)})` : '';
+                    transactionList.append(`
+                        <div class="mb-2">
+                            <p class="text-sm text-gray-500">${new Date(t.timestamp).toLocaleString()}</p>
+                            <p>${t.type.charAt(0).toUpperCase() + t.type.slice(1)}: ${t.item || ''} $${t.amount.toFixed(2)}${commissionText}</p>
+                        </div>
+                    `);
+                });
+            }
+            const chatBox = $('#chat-box');
+            chatBox.empty();
+            if (!user.loggedIn) return;
+            $.ajax({
+                url: 'http://localhost:3000/api/messages',
+                headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
+            }).then(messages => {
+                if (!messages.length) {
+                    chatBox.html('<p class="text-gray-500">No messages.</p>');
+                } else {
+                    messages.forEach(m => {
+                        chatBox.append(`
+                            <div class="${m.from._id === user._id ? 'text-right' : 'text-left'} mb-2">
+                                <p class="text-sm text-gray-500">${m.from.email} (${new Date(m.timestamp).toLocaleString()}):</p>
+                                <p class="bg-${m.from._id === user._id ? 'blue-100' : 'gray-100'} p-2 rounded inline-block">${m.text}</p>
+                            </div>
+                        `);
+                    });
+                    chatBox.scrollTop(chatBox[0].scrollHeight);
+                }
+            }).catch(err => console.error('Messages error:', err));
+        }
+
+        async function renderAdminDashboard() {
+            if (user.email !== 'admin@reefswap.com') return;
+            try {
+                const commissions = await $.ajax({
+                    url: 'http://localhost:3000/api/admin/commissions',
+                    headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
+                });
+                $('#total-commissions').text(commissions.totalCommissions.toFixed(2));
+                const tableBody = $('#commission-transactions');
+                tableBody.empty();
+                if (!commissions.transactions.length) {
+                    tableBody.html('<tr><td colspan="3" class="p-2 text-center text-gray-500">No commissions.</td></tr>');
+                } else {
+                    commissions.transactions.forEach(t => {
+                        tableBody.append(`
+                            <tr class="border-b">
+                                <td class="p-2">${new Date(t.timestamp).toLocaleString()}</td>
+                                <td class="p-2">${t.item}</td>
+                                <td class="p-2 text-right">$${t.amount.toFixed(2)}</td>
+                            </tr>
+                        `);
+                    });
+                }
+                const trends = await $.ajax({
+                    url: 'http://localhost:3000/api/admin/commission-trends',
+                    headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
+                });
+                renderCommissionChart(trends, 'daily');
+            } catch (err) {
+                console.error('Admin data error:', err);
+                $('#commission-transactions').html('<tr><td colspan="3" class="p-2 text-center text-red-600">Error loading data.</td></tr>');
+            }
+        }
+
+        function renderCommissionChart(trends, view) {
+            const ctx = document.getElementById('commission-chart').getContext('2d');
+            if (commissionChart) commissionChart.destroy();
+            const data = view === 'daily' ? trends.daily : trends.monthly;
+            const labels = data.map(d => view === 'daily' ? d.date : d.month);
+            const amounts = data.map(d => d.amount);
+            ```chartjs
+            {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: view === 'daily' ? 'Daily Commissions (`\()' : 'Monthly Commissions (\)`)',
+                        data: amounts,
+                        borderColor: '#1e40af',
+                        backgroundColor: 'rgba(30, 64, 175, 0.2)',
+                        fill: true,
+                        tension: 0.4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        x: { title: { display: true, text: view === 'daily' ? 'Date' : 'Month' } },
+                        y: { title: { display: true, text: 'Commission ($)' }, beginAtZero: true }
+                    }
+                }
+            }
+            ```
+        }
+
+        // Event Handlers
+        $('#sell-form').submit(async e => {
+            e.preventDefault();
+            if (!user.loggedIn) return alert('Please login.');
+            try {
+                const newItem = {
+                    title: $('#item-title').val(),
+                    price: parseFloat($('#item-price').val()),
+                    category: $('#item-category').val(),
+                    location: $('#item-location').val(),
+                    image: $('#image-preview').attr('src') || 'https://source.unsplash.com/random/300x200?coral'
+                };
+                await $.ajax({
+                    url: 'http://localhost:3000/api/listings',
+                    method: 'POST',
+                    headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` },
+                    data: JSON.stringify(newItem),
+                    contentType: 'application/json'
+                });
+                await fetchListings();
+                $('#sell-form').trigger('reset');
+                $('#image-preview').addClass('hidden').attr('src', '');
+                alert('Coral listed!');
+            } catch (err) {
+                alert('Error listing coral: ' + (err.responseJSON?.msg || 'Unknown error'));
+            }
+        });
+
+        $('#item-image-upload').change(e => {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = () => $('#image-preview').attr('src', reader.result).removeClass('hidden');
+                reader.readAsDataURL(file);
+            }
+        });
+
+        $('#login-form').submit(async e => {
+            e.preventDefault();
+            try {
+                const res = await $.ajax({
+                    url: 'http://localhost:3000/api/auth/register',
+                    method: 'POST',
+                    data: JSON.stringify({ email: $('#email').val(), password: $('#password').val(), name: $('#username').val() || 'User' }),
+                    contentType: 'application/json'
+                });
+                localStorage.setItem('token', res.token);
+                await fetchUser();
+                await fetchListings();
+                renderProfile();
+                renderAdminDashboard();
+                $('#login-modal').hide();
+                alert('Logged in!');
+            } catch (err) {
+                alert('Error: ' + (err.responseJSON?.msg || 'Unknown error'));
+            }
+        });
+
+        $('#checkout-form').submit(async e => {
+            e.preventDefault();
+            if (!user.loggedIn) return alert('Please login.');
+            try {
+                const res = await $.ajax({
+                    url: 'http://localhost:3000/api/checkout',
+                    method: 'POST',
+                    headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` },
+                    data: JSON.stringify({ cartItems: cart.map(item => ({ listingId: item._id, price: item.price, sellerId: item.seller._id, title: item.title })) }),
+                    contentType: 'application/json'
+                });
+                const result = await stripe.confirmCardPayment(res.clientSecret, { payment_method: { card: cardElement } });
+                if (result.error) {
+                    $('#card-errors').text(result.error.message);
+                } else {
+                    await fetchUser();
+                    await fetchListings();
+                    cart = [];
+                    renderCart();
+                    renderProfile();
+                    renderAdminDashboard();
+                    $('#checkout-modal').hide();
+                    alert('Payment successful! Total: $' + $('#checkout-total').text());
+                }
+            } catch (err) {
+                $('#card-errors').text(err.responseJSON?.msg || 'Payment failed');
+            }
+        });
+
+        $('#message-form').submit(async e => {
+            e.preventDefault();
+            if (!user.loggedIn) return alert('Please login.');
+            const text = $('#message-input').val();
+            if (!text) return;
+            try {
+                await $.ajax({
+                    url: 'http://localhost:3000/api/messages',
+                    method: 'POST',
+                    headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` },
+                    data: JSON.stringify({ text, to: 'Admin' }),
+                    contentType: 'application/json'
+                });
+                renderProfile();
+                $('#message-input').val('');
+            } catch (err) {
+                alert('Error sending message: ' + (err.responseJSON?.msg || 'Unknown error'));
+            }
+        });
+
+        $('#commission-rate-form').submit(async e => {
+            e.preventDefault();
+            if (user.email !== 'admin@reefswap.com') return alert('Admin access required');
+            const newRate = parseFloat($('#new-commission-rate').val()) / 100;
+            if (isNaN(newRate) || newRate < 0 || newRate > 1) return alert('Rate must be 0-100%');
+            try {
+                await $.ajax({
+                    url: 'http://localhost:3000/api/admin/commission-rate',
+                    method: 'POST',
+                    headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` },
+                    data: JSON.stringify({ commissionRate: newRate }),
+                    contentType: 'application/json'
+                });
+                commissionRate = newRate;
+                $('#commission-rate, #current-commission-rate').text((newRate * 100).toFixed(0));
+                alert(`Rate updated to ${(newRate * 100).toFixed(0)}%`);
+                $('#new-commission-rate').val('');
+                renderProfile();
+            } catch (err) {
+                alert('Error updating rate: ' + (err.responseJSON?.msg || 'Unknown error'));
+            }
+        });
+
+        $('#daily-chart-btn').click(async () => {
+            try {
+                const trends = await $.ajax({
+                    url: 'http://localhost:3000/api/admin/commission-trends',
+                    headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
+                });
+                renderCommissionChart(trends, 'daily');
+            } catch (err) {
+                console.error('Chart error:', err);
+            }
+        });
+
+        $('#monthly-chart-btn').click(async () => {
+            try {
+                const trends = await $.ajax({
+                    url: 'http://localhost:3000/api/admin/commission-trends',
+                    headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
+                });
+                renderCommissionChart(trends, 'monthly');
+            } catch (err) {
+                console.error('Chart error:', err);
+            }
+        });
+
+        $('#search-btn, #search-input, #category-filter').on('input change', () => {
+            const query = $('#search-input').val().toLowerCase();
+            const category = $('#category-filter').val();
+            const filtered = listings.filter(item =>
+                (item.title.toLowerCase().includes(query) || item.location.toLowerCase().includes(query)) &&
+                (category === 'all' || item.category === category)
+            );
+            const grid = $('#listings-grid');
+            grid.empty();
+            filtered.forEach(item => {
+                grid.append(`
+                    <div class="listing-card bg-white rounded shadow cursor-pointer" onclick="openDetail('${item._id}')">
+                        <img src="${item.image || 'https://source.unsplash.com/random/300x200?coral'}" class="w-full h-40 object-cover" alt="${item.title}">
+                        <div class="p-3">
+                            <h3 class="font-semibold">${item.title}</h3>
+                            <p class="text-green-600 font-bold">$${item.price}</p>
+                            <p class="text-sm text-gray-500">${item.category.toUpperCase()} | ${item.location}</p>
+                        </div>
+                    </div>
+                `);
+            });
+        });
+
+        async function openDetail(id) {
+            try {
+                const item = await $.get(`http://localhost:3000/api/listings/${id}`);
+                $('#modal-image').attr('src', item.image || 'https://source.unsplash.com/random/300x200?coral');
+                $('#modal-title').text(item.title);
+                `\(('#modal-price').text('\)`' + item.price);
+                $('#modal-location').text('Location: ' + item.location);
+                $('#add-to-cart-btn').off('click').click(() => {
+                    if (!cart.find(c => c._id === id)) {
+                        cart.push({ ...item });
+                        renderCart();
+                        alert('Added to cart!');
+                    }
+                });
+                $('#buy-now-btn').off('click').click(() => {
+                    if (!cart.find(c => c._id === id)) cart.push({ ...item });
+                    renderCart();
+                    $('#checkout-modal').show();
+                });
+                $('#detail-modal').show();
+            } catch (err) {
+                alert('Error loading listing: ' + (err.responseJSON?.msg || 'Unknown error'));
+            }
+        }
+
+        function removeFromCart(id) {
+            cart = cart.filter(c => c._id !== id);
+            renderCart();
+        }
+
+        // Navigation and Modals
+        $('a[href*="#"]').click(function(e) {
+            e.preventDefault();
+            const target = $(this.hash);
+            $('html, body').animate({ scrollTop: target.offset().top - 60 }, 500);
+            $('.nav-links').removeClass('active');
+        });
+
+        $('.hamburger').click(() => $('.nav-links').toggleClass('active'));
+        $('.close-modal').click(() => $('.modal').hide());
+
+        // Init
+        $(init);
+    </script>
+</body>
+</html>
